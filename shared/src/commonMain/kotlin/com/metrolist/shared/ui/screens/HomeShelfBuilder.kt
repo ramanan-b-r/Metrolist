@@ -50,7 +50,7 @@ internal fun speedDialHiddenItemIds(
 
 object HomeShelfBuilder {
     private const val MIN_KEEP_LISTENING_ITEMS = 5
-    private const val MINIMAL_SPEED_DIAL_MAX_ITEMS = 8
+    private const val MINIMAL_SPEED_DIAL_MAX_ITEMS = 4
 
     fun build(
         state: HomeUiState,
@@ -134,8 +134,16 @@ object HomeShelfBuilder {
                                         canonicalHomeItemId(item) !in hiddenItemIds
                                 )
                         }
+                val skipUnseededMinimalSpeedDial =
+                    !includeHidden &&
+                        Settings.shared.homeMinimalMode &&
+                        Settings.shared.useLocalHomeRecommendations &&
+                        state.speedDialPinnedIds.isEmpty() &&
+                        state.keepListening.isEmpty()
                 val uniqueSpeedDial =
-                    if (!includeHidden && Settings.shared.homeMinimalMode) {
+                    if (skipUnseededMinimalSpeedDial) {
+                        emptyList()
+                    } else if (!includeHidden && Settings.shared.homeMinimalMode) {
                         filteredSpeedDial.take(MINIMAL_SPEED_DIAL_MAX_ITEMS)
                     } else {
                         filteredSpeedDial

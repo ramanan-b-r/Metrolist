@@ -342,19 +342,30 @@ fun HomeScreen(
 
                     else -> {
                         item {
+                            val hidePodcastChip = Settings.shared.homeMinimalMode || Settings.shared.hidePodcasts
+                            val visibleChips =
+                                remember(uiState.chips, hidePodcastChip) {
+                                    if (hidePodcastChip) {
+                                        uiState.chips.filterNot { it.title.equals("Podcasts", ignoreCase = true) }
+                                    } else {
+                                        uiState.chips
+                                    }
+                                }
                             ChipShelf(
-                                options = uiState.chips,
+                                options = visibleChips,
                                 selectedOption = selectedChip,
                                 onSelectionChange = viewModel.shared::toggleChip,
                                 label = { it.title },
                                 modifier = Modifier.padding(top = 1.dp),
                             )
                         }
-                        item(key = "wrapped_card") {
-                            WrappedHomeCard(
-                                onClick = onNavigateToWrapped,
-                                onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
-                            )
+                        if (!Settings.shared.homeMinimalMode) {
+                            item(key = "wrapped_card") {
+                                WrappedHomeCard(
+                                    onClick = onNavigateToWrapped,
+                                    onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                                )
+                            }
                         }
                     }
                 }

@@ -302,12 +302,17 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             ndk.debugSymbolLevel = "FULL"
-            manifestPlaceholders["appLabel"] = "Metrolist"
+            if (!hasReleaseSigning) {
+                applicationIdSuffix = ".fork"
+                manifestPlaceholders["appLabel"] = "Metrolist Fork"
+            } else {
+                manifestPlaceholders["appLabel"] = "Metrolist"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (hasReleaseSigning) signingConfigs["release"] else null
+            signingConfig = if (hasReleaseSigning) signingConfigs["release"] else signingConfigs.getByName("debug")
         }
         create("benchmark") {
             initWith(getByName("release"))
