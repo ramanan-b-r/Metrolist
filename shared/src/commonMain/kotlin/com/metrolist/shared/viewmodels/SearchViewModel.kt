@@ -4,6 +4,8 @@ import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.auth.isDelegationInstallationOf
 import com.metrolist.shared.auth.isVisitorPublicationOf
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.search_from_your_history
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SearchResultPage
 import com.metrolist.shared.model.SearchSuggestions
@@ -29,6 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.jetbrains.compose.resources.getString
 import kotlin.time.Duration.Companion.milliseconds
 
 class SearchViewModel(
@@ -43,6 +46,7 @@ class SearchViewModel(
     private var suggestionsJob: Job? = null
     private var searchJob: Job? = null
     private var filterJob: Job? = null
+    private var prefetchJob: Job? = null
     private var loadMoreJob: Job? = null
     private var historySyncJob: Job? = null
     private var historyMutationJob: Job? = null
@@ -56,6 +60,9 @@ class SearchViewModel(
     private var unfilteredRecentSearchItems = emptyList<YTItem>()
     private var localSearchHistory = emptyList<String>()
     private var historySession = repository.sessionSnapshot()
+    private val summaryCache = LinkedHashMap<String, SearchSummaryPage>()
+    private val filteredCache = LinkedHashMap<Pair<String, SearchFilter>, SearchResultPage>()
+    private val suggestionsCache = LinkedHashMap<String, SearchSuggestions>()
 
     init {
         sessionJob =
@@ -91,6 +98,16 @@ class SearchViewModel(
             _uiState.update { it.copy(searchHistory = history) }
         }
         if (saved.isNotBlank() && !SearchHistoryCodec.isJson(saved)) persistSearchHistory(history)
+        scope.launch {
+            val dbHistory = SearchPersonalizer.loadDbSearchHistory(MAX_SEARCH_HISTORY)
+            if (dbHistory.isNotEmpty()) {
+                val merged = (localSearchHistory + dbHistory).distinctBy(String::lowercase).take(MAX_SEARCH_HISTORY)
+                localSearchHistory = merged
+                _uiState.update { state ->
+                    state.copy(searchHistory = (state.searchHistory + merged).distinctBy(String::lowercase).take(MAX_SEARCH_HISTORY))
+                }
+            }
+        }
         unfilteredRecentSearchItems = loadRecentPlayedSearchSongs().orEmpty()
         _uiState.update { it.copy(recentSearchItems = BlockedContent.filterItems(unfilteredRecentSearchItems)) }
     }
@@ -104,19 +121,53 @@ class SearchViewModel(
         suggestionsJob?.cancel()
         searchJob?.cancel()
         filterJob?.cancel()
+        prefetchJob?.cancel()
         cancelLoadMore()
         _uiState.update { queryChangeState(it, newQuery) }
-        if (newQuery.length >= 2) {
+        val trimmed = newQuery.trim()
+        if (trimmed.isNotEmpty()) {
             suggestionsJob =
                 scope.launch {
-                    delay(300L.milliseconds)
-                    val result = repository.getSearchSuggestions(newQuery) ?: return@launch
+                    val localSongs = BlockedContent.filterItems(SearchPersonalizer.searchLocalPersonalSongs(trimmed, limit = 6))
+                        .filterIsInstance<SongItem>()
+                    val cacheKey = trimmed.lowercase()
+                    val cachedRemote = suggestionsCache[cacheKey]
                     if (isCurrentSearchRequest(_uiState.value, newQuery, submitted = false)) {
+                        val immediate =
+                            SearchPersonalizer.mergeLocalSuggestions(
+                                query = trimmed,
+                                remote = cachedRemote,
+                                searchHistory = _uiState.value.searchHistory,
+                                localSongs = localSongs,
+                            )
+                        if (immediate.queries.isNotEmpty() || immediate.recommendedItems.isNotEmpty()) {
+                            _uiState.update { state ->
+                                state.copy(
+                                    searchSuggestions =
+                                        immediate.copy(
+                                            recommendedItems = BlockedContent.filterItems(immediate.recommendedItems),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                    if (cachedRemote != null || trimmed.length < 2) return@launch
+                    delay(120L.milliseconds)
+                    val remote = repository.getSearchSuggestions(trimmed) ?: return@launch
+                    putCached(suggestionsCache, cacheKey, remote, MAX_SUGGESTIONS_CACHE)
+                    if (isCurrentSearchRequest(_uiState.value, newQuery, submitted = false)) {
+                        val merged =
+                            SearchPersonalizer.mergeLocalSuggestions(
+                                query = trimmed,
+                                remote = remote,
+                                searchHistory = _uiState.value.searchHistory,
+                                localSongs = localSongs,
+                            )
                         _uiState.update { state ->
                             state.copy(
                                 searchSuggestions =
-                                    result.copy(
-                                        recommendedItems = BlockedContent.filterItems(result.recommendedItems),
+                                    merged.copy(
+                                        recommendedItems = BlockedContent.filterItems(merged.recommendedItems),
                                     ),
                             )
                         }
@@ -135,6 +186,8 @@ class SearchViewModel(
 
     private fun submitQuery(query: String) {
         suggestionsJob?.cancel()
+        prefetchJob?.cancel()
+        val defaultFilter = SearchFilter.SONG.takeIf { Settings.shared.searchDefaultToSongs }
         _uiState.update {
             it.copy(
                 query = query,
@@ -144,12 +197,16 @@ class SearchViewModel(
                 searchSuggestions = null,
                 searchSummary = null,
                 unfilteredSearchSummary = null,
-                selectedFilter = null,
+                selectedFilter = defaultFilter,
                 unfilteredResults = null,
                 filteredResults = null,
             )
         }
-        search(recordSearchHistory = !Settings.shared.pauseSearchHistory)
+        if (defaultFilter != null) {
+            searchFiltered(defaultFilter)
+        } else {
+            search(recordSearchHistory = !Settings.shared.pauseSearchHistory)
+        }
     }
 
     fun search(recordSearchHistory: Boolean = false) {
@@ -160,27 +217,83 @@ class SearchViewModel(
 
         searchJob?.cancel()
         filterJob?.cancel()
+        prefetchJob?.cancel()
         cancelLoadMore()
+        val cacheKey = currentQuery.trim().lowercase()
+        summaryCache[cacheKey]?.let { cached ->
+            _uiState.update {
+                it.copy(
+                    isSearching = false,
+                    searchFailed = cached.onlineSearchFailed,
+                    hasSearched = true,
+                    selectedFilter = null,
+                    unfilteredResults = null,
+                    filteredResults = null,
+                    unfilteredSearchSummary = cached,
+                    searchSummary = cached.withoutBlockedSongs(),
+                )
+            }
+            return
+        }
+
         searchJob =
             scope.launch {
                 pendingHistoryMutation?.join()
-                _uiState.update {
-                    it.copy(
-                        isSearching = true,
-                        searchFailed = false,
-                        hasSearched = true,
-                        selectedFilter = null,
-                        unfilteredResults = null,
-                        filteredResults = null,
-                    )
+                val fromHistoryTitle = runCatching { getString(Res.string.search_from_your_history) }.getOrDefault("")
+                val localSongs = SearchPersonalizer.searchLocalPersonalSongs(currentQuery, limit = 10)
+                val topArtists = SearchPersonalizer.loadTopPersonalArtists()
+                if (localSongs.isNotEmpty() && isCurrentSearchRequest(_uiState.value, currentQuery, filter = null)) {
+                    val instantSummary =
+                        SearchPersonalizer.personalizeSummary(
+                            summary = SearchSummaryPage(emptyList()),
+                            query = currentQuery,
+                            localSongs = localSongs,
+                            topArtists = topArtists,
+                            fromHistoryTitle = fromHistoryTitle,
+                        )
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            searchFailed = false,
+                            hasSearched = true,
+                            selectedFilter = null,
+                            unfilteredResults = null,
+                            filteredResults = null,
+                            unfilteredSearchSummary = instantSummary,
+                            searchSummary = instantSummary.withoutBlockedSongs(),
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSearching = true,
+                            searchFailed = false,
+                            hasSearched = true,
+                            selectedFilter = null,
+                            unfilteredResults = null,
+                            filteredResults = null,
+                        )
+                    }
                 }
 
                 try {
-                    val summary =
+                    val rawSummary =
                         repository.getSearchSummary(
                             currentQuery,
                             recordSearchHistory = recordSearchHistory,
                         )
+                    val summary =
+                        SearchPersonalizer.personalizeSummary(
+                            summary = rawSummary,
+                            query = currentQuery,
+                            localSongs = localSongs,
+                            topArtists = topArtists,
+                            fromHistoryTitle = fromHistoryTitle,
+                        )
+                    if (!summary.onlineSearchFailed) {
+                        putCached(summaryCache, cacheKey, summary, MAX_SUMMARY_CACHE)
+                        prefetchCompanionSongs(currentQuery, localSongs, topArtists)
+                    }
                     if (isCurrentSearchRequest(_uiState.value, currentQuery, filter = null)) {
                         _uiState.update { state ->
                             state.copy(
@@ -195,8 +308,8 @@ class SearchViewModel(
                     throw e
                 } catch (_: Exception) {
                     if (isCurrentSearchRequest(_uiState.value, currentQuery, filter = null)) {
-                        clearResults()
-                        _uiState.update { it.copy(isSearching = false, searchFailed = true) }
+                        if (localSongs.isEmpty()) clearResults()
+                        _uiState.update { it.copy(isSearching = false, searchFailed = localSongs.isEmpty()) }
                     }
                 }
             }
@@ -211,19 +324,64 @@ class SearchViewModel(
 
         filterJob?.cancel()
         searchJob?.cancel()
+        prefetchJob?.cancel()
         cancelLoadMore()
+        val cacheKey = currentQuery.trim().lowercase() to filter
+        filteredCache[cacheKey]?.let { cached ->
+            _uiState.update {
+                it.copy(
+                    isSearching = false,
+                    selectedFilter = filter,
+                    searchFailed = cached.onlineSearchFailed,
+                    unfilteredResults = cached,
+                    filteredResults = cached.withoutBlockedItems(),
+                )
+            }
+            return
+        }
+
         filterJob =
             scope.launch {
                 pendingHistoryMutation?.join()
-                _uiState.update { it.copy(isSearching = true, selectedFilter = filter, searchFailed = false) }
+                val localSongs = SearchPersonalizer.searchLocalPersonalSongs(currentQuery, limit = 10)
+                val topArtists = SearchPersonalizer.loadTopPersonalArtists()
+                if (filter == SearchFilter.SONG && localSongs.isNotEmpty() && isCurrentSearchRequest(_uiState.value, currentQuery, filter)) {
+                    val instantPage = SearchResultPage(items = localSongs, continuation = null)
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            hasSearched = true,
+                            selectedFilter = filter,
+                            searchFailed = false,
+                            unfilteredResults = instantPage,
+                            filteredResults = instantPage.withoutBlockedItems(),
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(isSearching = true, hasSearched = true, selectedFilter = filter, searchFailed = false) }
+                }
 
                 try {
-                    val result =
+                    val rawResult =
                         repository.searchFiltered(
                             currentQuery,
                             filter,
                             recordSearchHistory = recordSearchHistory,
                         )
+                    val result =
+                        SearchPersonalizer.personalizeFiltered(
+                            page = rawResult,
+                            query = currentQuery,
+                            filter = filter,
+                            localSongs = localSongs,
+                            topArtists = topArtists,
+                        )
+                    if (!result.onlineSearchFailed) {
+                        putCached(filteredCache, cacheKey, result, MAX_FILTERED_CACHE)
+                        if (filter == SearchFilter.SONG) {
+                            prefetchCompanionSummary(currentQuery, localSongs, topArtists)
+                        }
+                    }
                     if (isCurrentSearchRequest(_uiState.value, currentQuery, filter)) {
                         _uiState.update { state ->
                             state.copy(
@@ -350,15 +508,12 @@ class SearchViewModel(
         historySyncJob?.cancel()
         removedRemoteSearchQueries.remove(query.lowercase())
         searchHistoryRevisions[query] = ++nextSearchHistoryRevision
-        persistSearchHistory((listOf(query) + localSearchHistory.filterNot { it == query }).take(10))
+        persistSearchHistory((listOf(query) + localSearchHistory.filterNot { it.equals(query, ignoreCase = true) }).take(MAX_SEARCH_HISTORY))
+        scope.launch { SearchPersonalizer.recordDbSearchHistory(query) }
         _uiState.update { state ->
-            val currentHistory = state.searchHistory.toMutableList()
-            currentHistory.remove(query)
+            val currentHistory = state.searchHistory.filterNot { it.equals(query, ignoreCase = true) }.toMutableList()
             currentHistory.add(0, query)
-            if (currentHistory.size > 10) {
-                currentHistory.removeAt(currentHistory.size - 1)
-            }
-            state.copy(searchHistory = currentHistory)
+            state.copy(searchHistory = currentHistory.take(MAX_SEARCH_HISTORY))
         }
     }
 
@@ -377,7 +532,10 @@ class SearchViewModel(
                 val visibleRemoteHistory = remoteHistory.filterNot { it.query.lowercase() in removedRemoteSearchQueries }
                 removedRemoteSearchQueries.retainAll(remoteHistory.map { it.query.lowercase() }.toSet())
                 _uiState.update { state ->
-                    val syncedHistory = (visibleRemoteHistory.map { it.query } + localSearchHistory).distinctBy(String::lowercase).take(10)
+                    val syncedHistory =
+                        (visibleRemoteHistory.map { it.query } + localSearchHistory)
+                            .distinctBy(String::lowercase)
+                            .take(MAX_SEARCH_HISTORY)
                     state.copy(
                         searchHistory = syncedHistory,
                         remoteSearchHistoryFeedbackTokens =
@@ -493,6 +651,7 @@ class SearchViewModel(
     private fun removeLocalSearchHistory(queries: Set<String>) {
         if (queries.isEmpty()) return
         queries.forEach(searchHistoryRevisions::remove)
+        scope.launch { queries.forEach { SearchPersonalizer.deleteDbSearchHistory(it) } }
         _uiState.update { state ->
             val updated = state.searchHistory.filterNot(queries::contains)
             persistSearchHistory(localSearchHistory.filterNot(queries::contains))
@@ -501,6 +660,84 @@ class SearchViewModel(
                 remoteSearchHistoryFeedbackTokens = state.remoteSearchHistoryFeedbackTokens - queries,
             )
         }
+    }
+
+    private fun prefetchCompanionSongs(
+        query: String,
+        localSongs: List<SongItem>,
+        topArtists: Set<String>,
+    ) {
+        val key = query.trim().lowercase() to SearchFilter.SONG
+        if (filteredCache.containsKey(key)) return
+        prefetchJob?.cancel()
+        prefetchJob =
+            scope.launch {
+                val raw =
+                    runCatching {
+                        repository.searchFiltered(query, SearchFilter.SONG, recordSearchHistory = false)
+                    }.getOrNull() ?: return@launch
+                if (!raw.onlineSearchFailed) {
+                    val personalized =
+                        SearchPersonalizer.personalizeFiltered(
+                            page = raw,
+                            query = query,
+                            filter = SearchFilter.SONG,
+                            localSongs = localSongs,
+                            topArtists = topArtists,
+                        )
+                    putCached(filteredCache, key, personalized, MAX_FILTERED_CACHE)
+                }
+            }
+    }
+
+    private fun prefetchCompanionSummary(
+        query: String,
+        localSongs: List<SongItem>,
+        topArtists: Set<String>,
+    ) {
+        val key = query.trim().lowercase()
+        if (summaryCache.containsKey(key)) return
+        prefetchJob?.cancel()
+        prefetchJob =
+            scope.launch {
+                val fromHistoryTitle = runCatching { getString(Res.string.search_from_your_history) }.getOrDefault("")
+                val raw =
+                    runCatching {
+                        repository.getSearchSummary(query, recordSearchHistory = false)
+                    }.getOrNull() ?: return@launch
+                if (!raw.onlineSearchFailed) {
+                    val personalized =
+                        SearchPersonalizer.personalizeSummary(
+                            summary = raw,
+                            query = query,
+                            localSongs = localSongs,
+                            topArtists = topArtists,
+                            fromHistoryTitle = fromHistoryTitle,
+                        )
+                    putCached(summaryCache, key, personalized, MAX_SUMMARY_CACHE)
+                }
+            }
+    }
+
+    private fun <K, V> putCached(
+        cache: LinkedHashMap<K, V>,
+        key: K,
+        value: V,
+        maxSize: Int,
+    ) {
+        cache.remove(key)
+        cache[key] = value
+        while (cache.size > maxSize) {
+            val eldest = cache.entries.firstOrNull()?.key ?: break
+            cache.remove(eldest)
+        }
+    }
+
+    companion object {
+        private const val MAX_SEARCH_HISTORY = 200
+        private const val MAX_SUMMARY_CACHE = 30
+        private const val MAX_FILTERED_CACHE = 40
+        private const val MAX_SUGGESTIONS_CACHE = 50
     }
 
     private fun removeRemoteSearchHistory(items: Map<String, String?>) {
@@ -611,6 +848,7 @@ class SearchViewModel(
         suggestionsJob?.cancel()
         searchJob?.cancel()
         filterJob?.cancel()
+        prefetchJob?.cancel()
         cancelLoadMore()
         _uiState.update {
             it.copy(
@@ -647,6 +885,7 @@ class SearchViewModel(
         suggestionsJob?.cancel()
         searchJob?.cancel()
         filterJob?.cancel()
+        prefetchJob?.cancel()
         loadMoreJob?.cancel()
         historySyncJob?.cancel()
         historyMutationJob?.cancel()

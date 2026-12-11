@@ -279,7 +279,6 @@ fun SearchScreen(
         dismissKeyboardAndFocus()
         isResultsPage = false
         searchViewModel.hasRequestedInitialFocus = false
-        selectedFilterState?.let { searchViewModel.shared.clearFilter() }
         searchViewModel.shared.resetSearch()
     }
 

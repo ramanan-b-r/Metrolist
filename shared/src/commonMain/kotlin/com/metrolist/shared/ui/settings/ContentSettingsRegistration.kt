@@ -327,6 +327,14 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
             ) {
                 settings.homeEndlessChipFeeds = it
             }
+            switch(
+                id = "searchDefaultToSongs",
+                title = stringResource(Res.string.settings_search_default_to_songs),
+                description = stringResource(Res.string.settings_search_default_to_songs_description),
+                checked = settings.searchDefaultToSongs,
+            ) {
+                settings.searchDefaultToSongs = it
+            }
         }
         if (host.homeSections.isNotEmpty()) {
             group(

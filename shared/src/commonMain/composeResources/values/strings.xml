@@ -3879,9 +3879,15 @@
     <!-- Translators: Supporting text beneath endless mood feeds toggle in content settings. -->
     <string name="settings_home_endless_chip_feeds_description">Automatically append extra mood and genre feeds at the bottom of the home screen</string>
     <!-- Translators: Empty state title on focused home screen before any songs have been played. -->
-    <string name="home_minimal_empty_title">Your Home is clean and private</string>
+    <string name="home_minimal_empty_title">Your Home is clean</string>
     <!-- Translators: Empty state subtitle on focused home screen before any songs have been played. -->
     <string name="home_minimal_empty_subtitle">Search and play a few songs to build your Quick Resume and Quick Picks here.</string>
+    <!-- Translators: Search results shelf title for matching songs already in the user's local history or library. -->
+    <string name="search_from_your_history">From your history</string>
+    <!-- Translators: Toggle label in content settings to default search results to the Songs tab. -->
+    <string name="settings_search_default_to_songs">Default search to Songs</string>
+    <!-- Translators: Supporting text beneath default search to Songs toggle in content settings. -->
+    <string name="settings_search_default_to_songs_description">Open search results on the Songs tab first for faster loading and fewer non-song results</string>
     <!-- Translators: Option or section label for section items in the settings. %1$d is the item count. -->
     <string name="settings_home_section_items">%1$d items</string>
     <!-- Translators: Option or section label for section dynamic in the settings. -->

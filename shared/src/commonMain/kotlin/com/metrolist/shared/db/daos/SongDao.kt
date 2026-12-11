@@ -425,6 +425,50 @@ interface SongDao {
 
     @Transaction
     @Query(
+        """
+        SELECT * FROM song
+        WHERE (
+            LOWER(COALESCE(customTitle, title)) LIKE '%' || LOWER(:query) || '%'
+            OR LOWER(COALESCE(customArtist, '')) LIKE '%' || LOWER(:query) || '%'
+            OR EXISTS (
+                SELECT 1 FROM song_artist_map sam
+                JOIN artist a ON a.id = sam.artistId
+                WHERE sam.songId = song.id AND LOWER(a.name) LIKE '%' || LOWER(:query) || '%'
+            )
+        )
+        AND (
+            totalPlayTime > 0
+            OR liked = 1
+            OR inLibrary IS NOT NULL
+            OR isDownloaded = 1
+            OR isCached = 1
+            OR isLocal = 1
+            OR EXISTS (SELECT 1 FROM related_song_map rsm WHERE rsm.relatedSongId = song.id)
+        )
+        ORDER BY liked DESC, totalPlayTime DESC, rowId DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchPersonalSongs(
+        query: String,
+        limit: Int = 12,
+    ): List<Song>
+
+    @Query(
+        """
+        SELECT a.name FROM artist a
+        JOIN song_artist_map sam ON sam.artistId = a.id
+        JOIN song s ON s.id = sam.songId
+        WHERE s.totalPlayTime > 0 OR s.liked = 1 OR a.bookmarkedAt IS NOT NULL
+        GROUP BY a.id
+        ORDER BY SUM(s.totalPlayTime) + (SUM(CASE WHEN s.liked = 1 THEN 1 ELSE 0 END) * 600000) DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun topPersonalArtistNames(limit: Int = 60): List<String>
+
+    @Transaction
+    @Query(
         "SELECT *, (SELECT COUNT(1) FROM song_artist_map JOIN song ON song_artist_map.songId = song.id WHERE artistId = artist.id AND song.inLibrary IS NOT NULL) AS songCount FROM artist WHERE songCount > 0 ORDER BY rowId",
     )
     fun artistsByCreateDateAsc(): Flow<List<Artist>>

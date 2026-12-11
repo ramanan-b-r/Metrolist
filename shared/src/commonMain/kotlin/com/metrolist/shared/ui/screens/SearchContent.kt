@@ -706,7 +706,7 @@ private fun SearchSuggestionsList(
             ?.queries
             .orEmpty()
             .ifEmpty { listOf(query) }
-            .take(5)
+            .take(3)
     val recommendedItems = suggestions?.recommendedItems.orEmpty().take(6)
 
     val listState = rememberLazyListState()
@@ -721,37 +721,6 @@ private fun SearchSuggestionsList(
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp + bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (querySuggestions.isNotEmpty()) {
-            item {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Text(
-                        text = text.suggestions,
-                        style = MaterialTheme.typography.headlineMediumEmphasized,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier =
-                            Modifier
-                                .widthIn(
-                                    max = ContentMaxWidth,
-                                ).fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
-                    )
-                }
-            }
-            itemsIndexed(querySuggestions, key = { index, suggestion -> "${suggestion}_$index" }) { index, suggestion ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
-                        SearchSuggestionRow(
-                            suggestion = suggestion,
-                            text = text,
-                            shape = searchListItemShape(index, querySuggestions.size),
-                            onClick = { onSuggestionClick(suggestion) },
-                            onInsertClick = { onSuggestionInsert(suggestion) },
-                        )
-                    }
-                }
-            }
-        }
-
         if (recommendedItems.isNotEmpty()) {
             item {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -764,7 +733,7 @@ private fun SearchSuggestionsList(
                                 .widthIn(
                                     max = ContentMaxWidth,
                                 ).fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
                     )
                 }
             }
@@ -777,6 +746,42 @@ private fun SearchSuggestionsList(
                             text = text,
                             shape = searchListItemShape(index, recommendedItems.size),
                             onClick = { onItemClick(item) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (querySuggestions.isNotEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Text(
+                        text = text.suggestions,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier =
+                            Modifier
+                                .widthIn(
+                                    max = ContentMaxWidth,
+                                ).fillMaxWidth()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = if (recommendedItems.isNotEmpty()) 16.dp else 8.dp,
+                                    bottom = 10.dp,
+                                ),
+                    )
+                }
+            }
+            itemsIndexed(querySuggestions, key = { index, suggestion -> "${suggestion}_$index" }) { index, suggestion ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
+                        SearchSuggestionRow(
+                            suggestion = suggestion,
+                            text = text,
+                            shape = searchListItemShape(index, querySuggestions.size),
+                            onClick = { onSuggestionClick(suggestion) },
+                            onInsertClick = { onSuggestionInsert(suggestion) },
                         )
                     }
                 }

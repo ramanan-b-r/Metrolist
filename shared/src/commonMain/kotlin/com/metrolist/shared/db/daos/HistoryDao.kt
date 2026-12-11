@@ -109,6 +109,12 @@ interface HistoryDao {
     @Query("DELETE FROM search_history")
     suspend fun clearSearchHistory()
 
+    @Query("SELECT query FROM search_history ORDER BY id DESC LIMIT :limit")
+    suspend fun recentSearchQueries(limit: Int = 200): List<String>
+
+    @Query("DELETE FROM search_history WHERE LOWER(query) = LOWER(:query)")
+    suspend fun deleteSearchHistoryByQuery(query: String)
+
     @Transaction
     @Query("SELECT * FROM recognition_history ORDER BY recognizedAt DESC")
     fun recognitionHistory(): Flow<List<RecognitionHistory>>

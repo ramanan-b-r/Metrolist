@@ -223,6 +223,7 @@ import com.metrolist.shared.constants.SonosphereTokenKey
 import com.metrolist.shared.constants.SonosphereUseNowPlayingKey
 import com.metrolist.shared.constants.SonosphereUsernameKey
 import com.metrolist.shared.constants.SpeedDialArtworkRefreshTimesKey
+import com.metrolist.shared.constants.SearchDefaultToSongsKey
 import com.metrolist.shared.constants.SpeedDialSurprisePinnedKey
 import com.metrolist.shared.constants.SponsorBlockEnabledKey
 import com.metrolist.shared.constants.SupportPromptDismissedKey
@@ -1048,6 +1049,7 @@ class Settings(
     var homeMinimalMode by preference(HomeMinimalModeKey, true)
     var homeEndlessChipFeeds by preference(HomeEndlessChipFeedsKey, false)
     var homeDeduplicateSpeedDial by preference(HomeDeduplicateSpeedDialKey, true)
+    var searchDefaultToSongs by preference(SearchDefaultToSongsKey, true)
     var lastHomePageJson by blobPreference("lastHomePageJson")
 
     var enableSystemWindowFrame by preference(false)
