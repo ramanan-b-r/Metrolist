@@ -134,15 +134,12 @@ object HomeShelfBuilder {
                                         canonicalHomeItemId(item) !in hiddenItemIds
                                 )
                         }
-                val skipUnseededMinimalSpeedDial =
-                    !includeHidden &&
-                        Settings.shared.homeMinimalMode &&
-                        Settings.shared.useLocalHomeRecommendations &&
-                        state.speedDialPinnedIds.isEmpty() &&
-                        state.keepListening.isEmpty()
                 val uniqueSpeedDial =
-                    if (skipUnseededMinimalSpeedDial) {
-                        emptyList()
+                    if (!includeHidden && Settings.shared.homeMinimalMode && Settings.shared.useLocalHomeRecommendations) {
+                        val pinned = filteredSpeedDial.filter { it.id in state.speedDialPinnedIds }
+                        (pinned + state.recentlyPlayed + state.keepListening)
+                            .distinctBy(::canonicalHomeItemId)
+                            .take(MINIMAL_SPEED_DIAL_MAX_ITEMS)
                     } else if (!includeHidden && Settings.shared.homeMinimalMode) {
                         filteredSpeedDial.take(MINIMAL_SPEED_DIAL_MAX_ITEMS)
                     } else {
@@ -384,11 +381,12 @@ object HomeShelfBuilder {
                 }
             }
 
-            state.sections
-                .filter {
-                    it.hasTitle && it.browseId?.startsWith("FEmusic_listen_again") != true &&
-                        isVisible(it.visibilityKey, it.title, it.legacyVisibilityKey)
-                }.forEachIndexed { index, section ->
+            if (includeHidden || !Settings.shared.homeMinimalMode || state.selectedChip != null) {
+                state.sections
+                    .filter {
+                        it.hasTitle && it.browseId?.startsWith("FEmusic_listen_again") != true &&
+                            isVisible(it.visibilityKey, it.title, it.legacyVisibilityKey)
+                    }.forEachIndexed { index, section ->
                     val sectionTitleKey = section.title.trim().lowercase()
                     run {
                         val existingIndex =
@@ -432,9 +430,10 @@ object HomeShelfBuilder {
                                     excludedItemIds = if (isQuickPicksSection) heardInShortsIds else emptySet(),
                                 ),
                             )
+                            }
                         }
                     }
-                }
+            }
 
             if (state.moodsAndGenres.isNotEmpty()) {
                 val moodsTitleKey = text.moodsAndGenres.trim().lowercase()

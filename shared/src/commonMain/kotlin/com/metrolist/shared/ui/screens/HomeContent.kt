@@ -93,6 +93,8 @@ import com.metrolist.shared.constants.currentGridThumbnailHeight
 import com.metrolist.shared.constants.gridCaptionHeight
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.artist_play_all
+import com.metrolist.shared.generated.resources.home_minimal_empty_subtitle
+import com.metrolist.shared.generated.resources.home_minimal_empty_title
 import com.metrolist.shared.generated.resources.refreshing
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
@@ -259,6 +261,38 @@ fun HomeContent(
                 ),
         ) {
             header?.invoke(this, horizontalShelves)
+
+            if (effectiveShelves.isEmpty() &&
+                !uiState.isLoading &&
+                !uiState.isContentLoading &&
+                uiState.error == null &&
+                Settings.shared.homeMinimalMode
+            ) {
+                item(key = "minimal_home_empty") {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 28.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.home_minimal_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(Res.string.home_minimal_empty_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
 
             renderHomeShelves(
                 shelves = effectiveShelves,

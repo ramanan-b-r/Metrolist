@@ -789,7 +789,7 @@ class HomeViewModel(
                         val exploreSectionsDeferred =
                             async {
                                 homeRequestResult("explore") {
-                                    if (!isFiltered && !signedIn) {
+                                    if (!isFiltered && !signedIn && !Settings.shared.homeMinimalMode) {
                                         GlobalYouTubeRepository.instance
                                             .getHomePageData(browseId = "FEmusic_explore")
                                             .sections

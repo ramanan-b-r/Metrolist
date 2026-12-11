@@ -1631,6 +1631,7 @@ private val MINIMAL_HOME_HIDDEN_SECTIONS =
         "podcasts",
         "moods",
         "community_playlists",
+        "new_releases",
     )
 
 private fun PortableSetting.isValidValue(): Boolean =

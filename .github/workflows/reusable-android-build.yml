@@ -252,7 +252,7 @@ jobs:
           set -euo pipefail
           python3 scripts/collect_android_apks.py \
             "androidApp/build/outputs/apk/$BUILD_VARIANT" dist "$APP_VERSION" "$BUILD_VARIANT"
-          if [[ "$BUILD_VARIANT" == release ]]; then
+          if [[ "$BUILD_VARIANT" == release && "${{ inputs.require-signing }}" == "true" ]]; then
             cp androidApp/build/outputs/mapping/release/mapping.txt dist/Metrolist-KMP-mapping.txt
           fi
 

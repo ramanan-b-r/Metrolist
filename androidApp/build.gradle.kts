@@ -301,11 +301,14 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            ndk.debugSymbolLevel = "FULL"
             if (!hasReleaseSigning) {
                 applicationIdSuffix = ".fork"
                 manifestPlaceholders["appLabel"] = "Metrolist Fork"
+                ndk {
+                    abiFilters += "arm64-v8a"
+                }
             } else {
+                ndk.debugSymbolLevel = "FULL"
                 manifestPlaceholders["appLabel"] = "Metrolist"
             }
             proguardFiles(
