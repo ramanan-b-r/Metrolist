@@ -1748,7 +1748,7 @@ class HomeViewModel(
         val forgottenFavorites = localForgottenFavorites.distinctBy(::canonicalHomeItemId)
         val speedDial =
             (latestSpeedDialPins + keepListening + quickPicks)
-                .distinctBy(::canonicalHomeItemId)
+                .distinctBy { canonicalHomeItemId(it) }
         _uiState.update { state ->
             if (state.data != null || state.selectedChip != null) {
                 state
