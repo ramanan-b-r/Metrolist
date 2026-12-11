@@ -619,6 +619,10 @@ class HomeViewModel(
                 }
             }
 
+            scope.launch(Dispatchers.Default) {
+                hydrateLocalHomeImmediately()
+            }
+
             scope.launch {
                 var previousSession: HomeSessionIdentity? = null
                 GlobalYouTube.innerTube.sessionFlow
@@ -1713,6 +1717,53 @@ class HomeViewModel(
     }
 
     private fun String.canonicalPlaylistId(): String = removePrefix("VL")
+
+    private suspend fun hydrateLocalHomeImmediately() {
+        val current = _uiState.value
+        if (current.data != null || current.keepListening.isNotEmpty() || current.quickPicks.isNotEmpty()) return
+        val localKeepListening =
+            runCatching {
+                database
+                    .dao()
+                    .mostPlayedSongs(
+                        fromTimeStamp = getCurrentTimeMillis() - 86400000L * 30L,
+                        limit = 20,
+                    ).first()
+                    .map { it.toSongItem() }
+            }.getOrDefault(emptyList())
+        val localQuickPicks =
+            runCatching {
+                database.dao().quickPicks().first().map { it.toSongItem() }
+            }.getOrDefault(emptyList())
+        val localForgottenFavorites =
+            runCatching {
+                database.dao().forgottenFavorites().first().map { it.toSongItem() }
+            }.getOrDefault(emptyList())
+        if (localKeepListening.isEmpty() && localQuickPicks.isEmpty() && localForgottenFavorites.isEmpty()) return
+
+        val quickPicks =
+            classicQuickPicks(localQuickPicks, localForgottenFavorites, emptySet())
+                .distinctBy(::canonicalHomeItemId)
+        val keepListening = localKeepListening.distinctBy(::canonicalHomeItemId)
+        val forgottenFavorites = localForgottenFavorites.distinctBy(::canonicalHomeItemId)
+        val speedDial =
+            (latestSpeedDialPins + keepListening + quickPicks)
+                .distinctBy(::canonicalHomeItemId)
+        _uiState.update { state ->
+            if (state.data != null || state.selectedChip != null) {
+                state
+            } else {
+                state.copy(
+                    isLoading = false,
+                    isRevalidating = true,
+                    keepListening = keepListening,
+                    quickPicks = quickPicks,
+                    forgottenFavorites = forgottenFavorites,
+                    speedDialItems = speedDial,
+                )
+            }
+        }
+    }
 
     fun refresh(onComplete: () -> Unit) {
         chipContentCache = emptyMap()
