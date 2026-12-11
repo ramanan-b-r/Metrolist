@@ -263,8 +263,13 @@ fun HomeContent(
             header?.invoke(this, horizontalShelves)
 
             if (effectiveShelves.isEmpty() &&
+                uiState.data != null &&
                 !uiState.isLoading &&
+                !uiState.isRefreshing &&
+                !uiState.isRevalidating &&
+                !uiState.isRestoringCache &&
                 !uiState.isContentLoading &&
+                !uiState.isAllContentPending &&
                 uiState.error == null &&
                 Settings.shared.homeMinimalMode
             ) {
