@@ -1108,7 +1108,9 @@ class HomeViewModel(
                                 }
                                 saveLastHomePage(publishedState)
                             }
-                            if (!isFiltered) appendMissingMainFeedMoods(generation)
+                            if (!isFiltered && Settings.shared.shouldShowHomeSection("moods")) {
+                                appendMissingMainFeedMoods(generation)
+                            }
                         } finally {
                             if (loadingMoods && generation == contentLoadGeneration) {
                                 paginationInProgress.value = false
@@ -1253,7 +1255,7 @@ class HomeViewModel(
         if (!paginationInProgress.compareAndSet(false, true)) return
         if (continuation == null) {
             val state = _uiState.value
-            if (shouldLoadMoreHomeContent(state)) {
+            if (Settings.shared.homeEndlessChipFeeds && shouldLoadMoreHomeContent(state)) {
                 loadMoreChipSections()
             } else {
                 paginationInProgress.value = false

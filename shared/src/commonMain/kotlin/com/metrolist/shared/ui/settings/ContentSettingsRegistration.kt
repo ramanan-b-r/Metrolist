@@ -299,6 +299,35 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 settings.showCachedPlaylist = it
             }
         }
+        group(
+            id = "homeLayout",
+            title = stringResource(Res.string.settings_home_minimal_mode),
+        ) {
+            switch(
+                id = "homeMinimalMode",
+                title = stringResource(Res.string.settings_home_minimal_mode),
+                description = stringResource(Res.string.settings_home_minimal_mode_description),
+                checked = settings.homeMinimalMode,
+            ) {
+                settings.homeMinimalMode = it
+            }
+            switch(
+                id = "homeDeduplicateSpeedDial",
+                title = stringResource(Res.string.settings_home_deduplicate_speed_dial),
+                description = stringResource(Res.string.settings_home_deduplicate_speed_dial_description),
+                checked = settings.homeDeduplicateSpeedDial,
+            ) {
+                settings.homeDeduplicateSpeedDial = it
+            }
+            switch(
+                id = "homeEndlessChipFeeds",
+                title = stringResource(Res.string.settings_home_endless_chip_feeds),
+                description = stringResource(Res.string.settings_home_endless_chip_feeds_description),
+                checked = settings.homeEndlessChipFeeds,
+            ) {
+                settings.homeEndlessChipFeeds = it
+            }
+        }
         if (host.homeSections.isNotEmpty()) {
             group(
                 id = "homeSections",

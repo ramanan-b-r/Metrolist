@@ -50,6 +50,7 @@ internal fun speedDialHiddenItemIds(
 
 object HomeShelfBuilder {
     private const val MIN_KEEP_LISTENING_ITEMS = 5
+    private const val MINIMAL_SPEED_DIAL_MAX_ITEMS = 8
 
     fun build(
         state: HomeUiState,
@@ -122,7 +123,7 @@ object HomeShelfBuilder {
                             isVisible = { key, title, legacyKey -> isVisible(key, title, legacyKey) },
                         )
                     }
-                val uniqueSpeedDial =
+                val filteredSpeedDial =
                     state.speedDialItems
                         .distinctBy(::canonicalHomeItemId)
                         .filter { item ->
@@ -133,7 +134,16 @@ object HomeShelfBuilder {
                                         canonicalHomeItemId(item) !in hiddenItemIds
                                 )
                         }
+                val uniqueSpeedDial =
+                    if (!includeHidden && Settings.shared.homeMinimalMode) {
+                        filteredSpeedDial.take(MINIMAL_SPEED_DIAL_MAX_ITEMS)
+                    } else {
+                        filteredSpeedDial
+                    }
                 if (uniqueSpeedDial.isNotEmpty()) {
+                    if (Settings.shared.homeDeduplicateSpeedDial) {
+                        seenItemKeys += uniqueSpeedDial.map(::canonicalHomeItemId)
+                    }
                     text.speedDial
                         .trim()
                         .lowercase()
@@ -487,39 +497,43 @@ object HomeShelfBuilder {
             }
         }.filterRenderable(pageWidth)
             .filter { isVisible(it.visibilityKey, it.title, it.legacyVisibilityKey) } +
-            state.chipFeeds.flatMapIndexed { feedIndex, feed ->
-                feed.sections
-                    .filter { it.items.isNotEmpty() && isVisible(it.visibilityKey, it.title, it.legacyVisibilityKey) }
-                    .mapNotNull { section ->
-                        val isQuickPicksSection =
-                            section.isQuickPicksSection() || section.title.equals(text.quickPicks, ignoreCase = true)
-                        val items =
-                            if (isQuickPicksSection) {
-                                section.items.filterNot { canonicalHomeItemId(it) in heardInShortsIds }
-                            } else {
-                                section.items
-                            }
-                        if (items.isEmpty()) null else Triple(section, items, isQuickPicksSection)
-                    }.mapIndexed { index, (section, items, isQuickPicksSection) ->
-                        val shelf =
-                            section.toHomeShelf(
-                                key = "chip_${feedIndex}_$index",
-                                text = text,
-                                userPlaylistIds = state.userPlaylists.mapTo(mutableSetOf()) { it.id.removePrefix("VL") },
-                                items = items,
-                                excludedItemIds = if (isQuickPicksSection) heardInShortsIds else emptySet(),
-                            )
-                        shelf.copy(
-                            chipTitle = feed.chip.title.takeIf { index == 0 },
-                            feedChip = feed.chip,
-                            headerAction =
-                                if (shelf.headerAction == HomeShelfHeaderAction.NONE && !shelf.browseId.isNullOrBlank()) {
-                                    HomeShelfHeaderAction.BROWSE
+            if (!includeHidden && !Settings.shared.homeEndlessChipFeeds) {
+                emptyList()
+            } else {
+                state.chipFeeds.flatMapIndexed { feedIndex, feed ->
+                    feed.sections
+                        .filter { it.items.isNotEmpty() && isVisible(it.visibilityKey, it.title, it.legacyVisibilityKey) }
+                        .mapNotNull { section ->
+                            val isQuickPicksSection =
+                                section.isQuickPicksSection() || section.title.equals(text.quickPicks, ignoreCase = true)
+                            val items =
+                                if (isQuickPicksSection) {
+                                    section.items.filterNot { canonicalHomeItemId(it) in heardInShortsIds }
                                 } else {
-                                    shelf.headerAction
-                                },
-                        )
-                    }
+                                    section.items
+                                }
+                            if (items.isEmpty()) null else Triple(section, items, isQuickPicksSection)
+                        }.mapIndexed { index, (section, items, isQuickPicksSection) ->
+                            val shelf =
+                                section.toHomeShelf(
+                                    key = "chip_${feedIndex}_$index",
+                                    text = text,
+                                    userPlaylistIds = state.userPlaylists.mapTo(mutableSetOf()) { it.id.removePrefix("VL") },
+                                    items = items,
+                                    excludedItemIds = if (isQuickPicksSection) heardInShortsIds else emptySet(),
+                                )
+                            shelf.copy(
+                                chipTitle = feed.chip.title.takeIf { index == 0 },
+                                feedChip = feed.chip,
+                                headerAction =
+                                    if (shelf.headerAction == HomeShelfHeaderAction.NONE && !shelf.browseId.isNullOrBlank()) {
+                                        HomeShelfHeaderAction.BROWSE
+                                    } else {
+                                        shelf.headerAction
+                                    },
+                            )
+                        }
+                }
             }
     }
 }
@@ -551,7 +565,9 @@ class HomeShelfCache {
                 loadMoreError = false,
                 error = null,
             )
-        val visibility = Settings.shared.homeSectionVisibility
+        val visibility =
+            "${Settings.shared.homeSectionVisibility}|${Settings.shared.homeMinimalMode}|" +
+                "${Settings.shared.homeDeduplicateSpeedDial}|${Settings.shared.homeEndlessChipFeeds}"
         if (this.state != content || this.text != text || this.visibility != visibility) {
             shelves = HomeShelfBuilder.build(content, text, pageWidth)
             this.state = content

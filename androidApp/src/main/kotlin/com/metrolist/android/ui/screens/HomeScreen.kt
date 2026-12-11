@@ -391,7 +391,7 @@ fun HomeScreen(
             homeContent()
         }
 
-        if (!isTv) {
+        if (!isTv && !Settings.shared.homeMinimalMode) {
             AnimatedVisibility(
                 visible = (LocalIsTv.current || showFloatingActions),
                 enter = fadeIn() + slideInVertically { it / 2 },

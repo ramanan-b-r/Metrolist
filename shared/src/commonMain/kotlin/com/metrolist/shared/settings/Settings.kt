@@ -119,6 +119,9 @@ import com.metrolist.shared.constants.HidePlaylistRecommendationsKey
 import com.metrolist.shared.constants.HideRecentSearchesKey
 import com.metrolist.shared.constants.HideShortSongsKey
 import com.metrolist.shared.constants.HistoryPlaylistsEnabledKey
+import com.metrolist.shared.constants.HomeDeduplicateSpeedDialKey
+import com.metrolist.shared.constants.HomeEndlessChipFeedsKey
+import com.metrolist.shared.constants.HomeMinimalModeKey
 import com.metrolist.shared.constants.IosCustomFontFileKey
 import com.metrolist.shared.constants.IosCustomFontNameKey
 import com.metrolist.shared.constants.IosCustomFontRevisionKey
@@ -1042,6 +1045,9 @@ class Settings(
     var hiddenHomeItemsJson by preference(HiddenHomeItemsJsonKey, "[]")
 
     var homeSectionVisibility by preference("")
+    var homeMinimalMode by preference(HomeMinimalModeKey, true)
+    var homeEndlessChipFeeds by preference(HomeEndlessChipFeedsKey, false)
+    var homeDeduplicateSpeedDial by preference(HomeDeduplicateSpeedDialKey, true)
     var lastHomePageJson by blobPreference("lastHomePageJson")
 
     var enableSystemWindowFrame by preference(false)
@@ -1431,7 +1437,8 @@ class Settings(
     ): Boolean {
         val current = getHomeSectionVisibilityMap()
         current[sectionKey]?.let { return it }
-        val legacy = legacyKey?.let(current::get) ?: current[legacyTitle] ?: return true
+        val defaultVisible = !(homeMinimalMode && sectionKey in MINIMAL_HOME_HIDDEN_SECTIONS)
+        val legacy = legacyKey?.let(current::get) ?: current[legacyTitle] ?: return defaultVisible
         homeSectionVisibility = Json.encodeToString(current + (sectionKey to legacy))
         return legacy
     }
@@ -1615,6 +1622,15 @@ internal val retiredPortableSettingTypes =
         "sideMenuWelcomeSeen" to SettingType.BOOLEAN,
         "androidMiniPlayerVisible" to SettingType.BOOLEAN,
         "enableGoogleCast" to SettingType.BOOLEAN,
+    )
+
+private val MINIMAL_HOME_HIDDEN_SECTIONS =
+    setOf(
+        "trending",
+        "album_charts",
+        "podcasts",
+        "moods",
+        "community_playlists",
     )
 
 private fun PortableSetting.isValidValue(): Boolean =
